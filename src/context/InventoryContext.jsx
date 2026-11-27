@@ -1,155 +1,148 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { productosIniciales } from '../data/productos';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { categoriasApi, pedidosApi, productosApi } from '../services/api';
+import { useAuth } from './AuthContext';
 
 const InventoryContext = createContext();
 
-const PEDIDOS_DEMO = [
-  {
-    id: 'SV-1001',
-    fecha: '14-10-2026',
-    cliente: 'Maximiliano Dinamarca',
-    rut: '19.876.543-2',
-    email: 'maxi.cliente@gmail.com',
-    telefono: '+56 9 8765 4321',
-    tipoEntrega: 'domicilio',
-    direccion: 'Av. Libertad 450, Viña del Mar',
-    metodoPago: 'Webpay / Débito',
-    estado: 'En preparación',
-    total: 134980,
-    items: [
-      { id: 'GA001', nombre: 'Guitarra Acústica Folk Yamaha F310', cantidad: 1, precio: 129990 }
-    ]
-  },
-  {
-    id: 'SV-1002',
-    fecha: '13-10-2026',
-    cliente: 'Patricio Muñoz',
-    rut: '18.765.432-1',
-    email: 'pato.rock@gmail.com',
-    telefono: '+56 9 9123 4567',
-    tipoEntrega: 'retiro',
-    direccion: 'Retiro en Tienda Viña del Mar',
-    metodoPago: 'Transferencia Bancaria',
-    estado: 'Despachado',
-    total: 159980,
-    items: [
-      { id: 'PE001', nombre: 'Pedal Distorsión Boss DS-1', cantidad: 2, precio: 79990 }
-    ]
-  }
-];
-
 export function InventoryProvider({ children }) {
-  const [productos, setProductos] = useState(() => {
-    const guardado = localStorage.getItem('sv_productos');
-    if (guardado) {
-      try {
-        return JSON.parse(guardado);
-      } catch (e) {
-        return productosIniciales;
-      }
-    }
-    return productosIniciales;
-  });
+  const { usuario, estaAutenticado } = useAuth();
 
-  const [pedidos, setPedidos] = useState(() => {
-    const guardado = localStorage.getItem('sv_pedidos');
-    if (guardado) {
-      try {
-        return JSON.parse(guardado);
-      } catch (e) {
-        return PEDIDOS_DEMO;
-      }
+  const [productos, setProductos] = useState([]);
+  const [categorias, setCategorias] = useState([]);
+  const [pedidos, setPedidos] = useState([]);
+  const [cargandoProductos, setCargandoProductos] = useState(true);
+  const [cargandoPedidos, setCargandoPedidos] = useState(false);
+  const [errorBackend, setErrorBackend] = useState('');
+
+  const recargarCatalogo = useCallback(async () => {
+    setCargandoProductos(true);
+    try {
+      const [prods, cats] = await Promise.all([
+        productosApi.listar(),
+        categoriasApi.listar()
+      ]);
+      setProductos(prods);
+      setCategorias(cats);
+      setErrorBackend('');
+    } catch (err) {
+      setErrorBackend(err.message || 'No se pudo cargar el catálogo desde la API');
+    } finally {
+      setCargandoProductos(false);
     }
-    return PEDIDOS_DEMO;
-  });
+  }, []);
+
+  const recargarPedidos = useCallback(async () => {
+    if (!estaAutenticado || !usuario) {
+      setPedidos([]);
+      return [];
+    }
+    setCargandoPedidos(true);
+    try {
+      const esPersonal = usuario.rol === 'Administrador' || usuario.rol === 'Vendedor';
+      const lista = esPersonal
+        ? await pedidosApi.listarTodos()
+        : await pedidosApi.misPedidos();
+      setPedidos(lista);
+      return lista;
+    } catch {
+      setPedidos([]);
+      return [];
+    } finally {
+      setCargandoPedidos(false);
+    }
+  }, [estaAutenticado, usuario]);
 
   useEffect(() => {
-    localStorage.setItem('sv_productos', JSON.stringify(productos));
-  }, [productos]);
+    recargarCatalogo();
+  }, [recargarCatalogo]);
 
   useEffect(() => {
-    localStorage.setItem('sv_pedidos', JSON.stringify(pedidos));
-  }, [pedidos]);
+    recargarPedidos();
+  }, [recargarPedidos]);
 
-  const registrarPedido = (datosCliente, items, tipoEnvio, metodoPago, total) => {
-    const nuevoCodigo = 'SV-' + Math.floor(1000 + Math.random() * 9000);
-    const fechaActual = new Date().toLocaleDateString('es-CL');
-
-    const nuevoPedido = {
-      id: nuevoCodigo,
-      fecha: fechaActual,
-      cliente: `${datosCliente.nombre} ${datosCliente.apellido}`,
+  const registrarPedido = async (datosCliente, items, tipoEnvio, metodoPago) => {
+    const payload = {
+      nombre: datosCliente.nombre,
+      apellido: datosCliente.apellido,
       rut: datosCliente.rut,
       email: datosCliente.email,
       telefono: datosCliente.telefono,
       tipoEntrega: tipoEnvio,
-      direccion: tipoEnvio === 'domicilio' 
-        ? `${datosCliente.direccion}, ${datosCliente.ciudad}`
-        : 'Retiro en Tienda Central Viña del Mar (Calle Valparaíso #580)',
-      metodoPago: metodoPago,
-      estado: 'En preparación',
-      total: total,
-      items: items.map(i => ({
-        id: i.id,
-        nombre: `${i.nombre} ${i.marca} ${i.modelo}`,
-        cantidad: i.cantidad,
-        precio: i.precio
+      direccion: datosCliente.direccion,
+      ciudad: datosCliente.ciudad,
+      comuna: datosCliente.comuna,
+      metodoPago,
+      notas: datosCliente.notas || '',
+      items: items.map((i) => ({
+        productoId: i.id,
+        cantidad: i.cantidad
       }))
     };
 
-    setPedidos(prev => [nuevoPedido, ...prev]);
-
-    setProductos(prevProductos => {
-      return prevProductos.map(prod => {
-        const itemComprado = items.find(i => i.id === prod.id);
-        if (itemComprado) {
-          const nuevoStock = Math.max(0, prod.stock - itemComprado.cantidad);
-          return { ...prod, stock: nuevoStock };
-        }
-        return prod;
-      });
-    });
-
+    const nuevoPedido = await pedidosApi.crear(payload);
+    await Promise.all([recargarCatalogo(), recargarPedidos()]);
     return nuevoPedido;
   };
 
-  const actualizarEstadoPedido = (pedidoId, nuevoEstado) => {
-    setPedidos(prev => prev.map(p => 
-      p.id === pedidoId ? { ...p, estado: nuevoEstado } : p
-    ));
+  const actualizarEstadoPedido = async (pedidoId, nuevoEstado) => {
+    const actualizado = await pedidosApi.actualizarEstado(pedidoId, nuevoEstado);
+    setPedidos((prev) => prev.map((p) => (p.id === pedidoId ? actualizado : p)));
+    await recargarCatalogo();
+    return actualizado;
   };
 
-  const actualizarStockProducto = (productoId, nuevoStock) => {
-    setProductos(prev => prev.map(p => 
-      p.id === productoId ? { ...p, stock: Math.max(0, parseInt(nuevoStock, 10) || 0) } : p
-    ));
+  const actualizarStockProducto = async (productoId, nuevoStock) => {
+    const actualizado = await productosApi.actualizarStock(
+      productoId,
+      Math.max(0, parseInt(nuevoStock, 10) || 0)
+    );
+    setProductos((prev) => prev.map((p) => (p.id === productoId ? actualizado : p)));
+    return actualizado;
   };
 
-  const agregarProducto = (nuevoProd) => {
-    const idGenerado = nuevoProd.id || 'PROD-' + Date.now().toString().slice(-4);
-    setProductos(prev => [{ ...nuevoProd, id: idGenerado }, ...prev]);
+  const agregarProducto = async (nuevoProd) => {
+    const creado = await productosApi.crear(nuevoProd);
+    setProductos((prev) => [creado, ...prev]);
+    return creado;
   };
 
-  const eliminarProducto = (productoId) => {
-    setProductos(prev => prev.filter(p => p.id !== productoId));
+  const actualizarProducto = async (productoId, datos) => {
+    const actualizado = await productosApi.actualizar(productoId, datos);
+    setProductos((prev) => prev.map((p) => (p.id === productoId ? actualizado : p)));
+    return actualizado;
   };
 
-  const resetearCatalogo = () => {
-    setProductos(productosIniciales);
-    localStorage.removeItem('sv_productos');
+  const eliminarProducto = async (productoId) => {
+    await productosApi.eliminar(productoId);
+    setProductos((prev) => prev.filter((p) => p.id !== productoId));
+  };
+
+  const resetearCatalogo = async () => {
+    const lista = await productosApi.restablecer();
+    setProductos(lista);
+    return lista;
   };
 
   return (
-    <InventoryContext.Provider value={{
-      productos,
-      pedidos,
-      registrarPedido,
-      actualizarEstadoPedido,
-      actualizarStockProducto,
-      agregarProducto,
-      eliminarProducto,
-      resetearCatalogo
-    }}>
+    <InventoryContext.Provider
+      value={{
+        productos,
+        categorias,
+        pedidos,
+        cargandoProductos,
+        cargandoPedidos,
+        errorBackend,
+        recargarCatalogo,
+        recargarPedidos,
+        registrarPedido,
+        actualizarEstadoPedido,
+        actualizarStockProducto,
+        agregarProducto,
+        actualizarProducto,
+        eliminarProducto,
+        resetearCatalogo
+      }}
+    >
       {children}
     </InventoryContext.Provider>
   );

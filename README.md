@@ -1,42 +1,62 @@
-# Tienda Sonido Vivo
+# Tienda Sonido Vivo (EP3 - DSY1104)
 
-Proyecto de frontend en React + Vite para la tienda de instrumentos musicales Sonido Vivo (Viña del Mar). Evaluación Parcial 2 - DSY1104 Desarrollo FullStack II (Sección DSY1104-006D).
+Plataforma fullstack para la tienda de instrumentos musicales y audio profesional **Sonido Vivo** (Calle Valparaíso #580, Viña del Mar).
+Evaluación Parcial 3 — DSY1104 Desarrollo Fullstack II (Sección DSY1104-006D · Grupo 02).
 
 ## Integrantes
 - Maximiliano Dinamarca
 - Patricio Muñoz
 
-## Video de Presentación
-- Enlace al video de defensa (Google Drive): [PEGAR_AQUI_ENLACE_DE_GOOGLE_DRIVE]
+## Repositorios y Video del Proyecto
+- **Frontend React + Vite (este repositorio):** https://github.com/kottaJS/tienda-sonido-vivo
+- **Backend Spring Boot + JPA + JWT + MySQL:** https://github.com/kottaJS/tienda-sonido-vivo-backend
+- **Video Demostrativo EP3 (Google Drive):** https://drive.google.com/file/d/1ZHqdlHMIx24LuBcvuzxrcKyYOqs-qy8Z/view?usp=sharing
 
-## Instrucciones para ejecutar
-1. Instalar dependencias:
+## Requisitos Previos
+- **Java JDK 21+**
+- **Maven 3.9+** (o Maven Wrapper local)
+- **MySQL 8 / MariaDB** (puedes usar XAMPP en puerto `3306` o `docker compose up -d` desde `backend/`)
+- **Node.js 20+** y **npm**
+
+## Ejecución Paso a Paso
+
+### 1. Base de Datos y Variables de Entorno
+1. Revisa `backend/.env.example` (por defecto apunta a `jdbc:mysql://localhost:3306/sonido_vivo_db` con usuario `root` sin contraseña y puerto `8081`).
+2. Levanta MySQL localmente (XAMPP o `docker compose -f backend/docker-compose.yml up -d`). La base `sonido_vivo_db` y sus tablas se crean automáticamente al iniciar el backend.
+
+### 2. Backend Spring Boot (`http://localhost:8081`)
+```bash
+cd backend
+mvn spring-boot:run
+```
+- **Swagger UI**: `http://localhost:8081/swagger-ui.html`
+- **OpenAPI JSON**: `http://localhost:8081/v3/api-docs`
+
+### 3. Frontend React (`http://localhost:8080`)
+1. Copia `.env.example` si deseas personalizar `VITE_API_URL` (por defecto `http://localhost:8081/api`).
+2. Instala dependencias y levanta Vite:
 ```bash
 npm install
-```
-
-2. Iniciar servidor local:
-```bash
 npm run dev
 ```
-La aplicación quedará disponible en `http://localhost:8080/`.
 
-## Pruebas unitarias
-Para correr la suite de 10 pruebas con Vitest:
+## Cuentas de Demostración (Sembradas en MySQL)
+| Rol | Correo | Contraseña |
+| :--- | :--- | :--- |
+| Administrador | `maximiliano.dueno@sonidovivo.cl` | `AdminDemo2026!` |
+| Vendedor | `patricio.ventas@sonidovivo.cl` | `VendedorDemo2026!` |
+| Cliente | `cliente@gmail.com` | `ClienteDemo2026!` |
+
+## Pruebas Automatizadas
+- **Backend (JUnit 5 + SpringBootTest + MockMvc + H2)**:
+```bash
+mvn -f backend/pom.xml test
+```
+- **Frontend (Vitest + React Testing Library)**:
 ```bash
 npm test
 ```
 
-Para ver la cobertura:
-```bash
-npm run test:coverage
-```
-
-## Estructura del proyecto
-- `src/components/`: Componentes reutilizables (Navbar, Footer, Tarjeta de producto, Filtros, Mapa Leaflet).
-- `src/context/`: Manejo de estado global con Context API (Auth/Roles, Inventario con persistencia en localStorage y Carrito de compras).
-- `src/pages/`: Vistas de la aplicación (Catálogo, Detalle, Carrito, Checkout con RUT, Compra Exitosa, Pago Fallido, Historial y Panel Admin).
-- `src/test/`: 10 pruebas unitarias de lógica y componentes con Vitest y Testing Library.
-- `docs/`: Documentación oficial del encargo (ERS V2, informe de cobertura de testing y manual de estudio).
-
-<!-- Entrega EP2 completada para evaluacion docente -->
+## Documentación EP3
+- [Documento de Integración Frontend-Backend (Markdown)](docs/DOCUMENTO_INTEGRACION_EP3.md)
+- [Documento de Integración Frontend-Backend (PDF)](docs/DSY1104-006D-G02-EP3-Integracion.pdf)

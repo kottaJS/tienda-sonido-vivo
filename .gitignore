@@ -4,12 +4,15 @@ dist
 dist-ssr
 coverage
 .system_generated
+backend/
 
 # Archivos de sistema y entorno
 .vscode/
 .DS_Store
 *.local
 *.log
+.env
+backend/.env
 
 # Materiales de referencia y temporales del curso
 scratch/
@@ -17,7 +20,9 @@ contextos/
 pauta_ava/
 *.zip
 01_Rubrica*
+01_DSY1104*
 02_*
+03_DSY1104*
 06_*
 07_*
 AVA_*

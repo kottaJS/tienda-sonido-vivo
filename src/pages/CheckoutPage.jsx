@@ -26,6 +26,8 @@ export default function CheckoutPage() {
   });
 
   const [errores, setErrores] = useState({});
+  const [errorServidor, setErrorServidor] = useState('');
+  const [enviando, setEnviando] = useState(false);
 
   if (carrito.length === 0) {
     return (
@@ -52,8 +54,9 @@ export default function CheckoutPage() {
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setErrorServidor('');
     const nuevosErrores = {};
 
     if (!formData.nombre.trim()) nuevosErrores.nombre = 'El nombre es obligatorio';
@@ -95,17 +98,22 @@ export default function CheckoutPage() {
       return;
     }
 
-    const pedidoGenerado = registrarPedido(
-      formData,
-      carrito,
-      tipoEnvio,
-      formData.metodoPago,
-      resumen.total
-    );
-
-    vaciarCarrito();
-
-    navigate('/compra-exitosa', { state: { pedido: pedidoGenerado } });
+    setEnviando(true);
+    try {
+      const pedidoGenerado = await registrarPedido(
+        formData,
+        carrito,
+        tipoEnvio,
+        formData.metodoPago
+      );
+      vaciarCarrito();
+      navigate('/compra-exitosa', { state: { pedido: pedidoGenerado } });
+    } catch (err) {
+      setErrorServidor(err.message || 'No se pudo registrar el pedido en el servidor.');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } finally {
+      setEnviando(false);
+    }
   };
 
   return (
@@ -119,6 +127,13 @@ export default function CheckoutPage() {
         <div className="alert alert-danger mb-4 shadow-sm" role="alert">
           <i className="bi bi-exclamation-triangle-fill me-2"></i>
           Por favor corrige los campos destacados antes de continuar con el pago.
+        </div>
+      )}
+
+      {errorServidor && (
+        <div className="alert alert-danger mb-4 shadow-sm" role="alert">
+          <i className="bi bi-x-octagon-fill me-2"></i>
+          {errorServidor}
         </div>
       )}
 
@@ -366,9 +381,9 @@ export default function CheckoutPage() {
                 </div>
               </div>
 
-              <button type="submit" className="btn btn-marca btn-lg w-100 fw-bold py-3 shadow-sm">
+              <button type="submit" className="btn btn-marca btn-lg w-100 fw-bold py-3 shadow-sm" disabled={enviando}>
                 <i className="bi bi-shield-lock-fill me-2"></i>
-                Confirmar y Finalizar Pedido
+                {enviando ? 'Procesando en servidor...' : 'Confirmar y Finalizar Pedido'}
               </button>
 
               <div className="small text-muted text-center mt-3">

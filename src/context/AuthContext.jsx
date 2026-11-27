@@ -1,86 +1,170 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  authApi,
+  usuariosApi,
+  getToken,
+  setToken,
+  clearToken,
+  setUnauthorizedHandler
+} from '../services/api';
 
 const AuthContext = createContext();
-
-const USUARIOS_INICIALES = [
-  { id: 1, nombre: 'Maximiliano Dinamarca', email: 'maximiliano.dueño@sonidovivo.cl', rol: 'Administrador', rut: '19.876.543-0', ciudad: 'Viña del Mar' },
-  { id: 2, nombre: 'Patricio Muñoz', email: 'patricio.ventas@sonidovivo.cl', rol: 'Vendedor', rut: '18.765.432-1', ciudad: 'Viña del Mar' },
-  { id: 3, nombre: 'Cliente Particular', email: 'cliente@gmail.com', rol: 'Cliente', rut: '11.111.111-1', ciudad: 'Valparaíso' }
-];
+const USER_STORAGE_KEY = 'sv_auth_user';
 
 export function AuthProvider({ children }) {
   const [usuario, setUsuario] = useState(() => {
-    const guardado = localStorage.getItem('sv_usuario_v2');
-    if (guardado) {
+    const token = getToken();
+    const guardado = localStorage.getItem(USER_STORAGE_KEY);
+    if (token && guardado) {
       try {
         return JSON.parse(guardado);
-      } catch (e) {
-        return USUARIOS_INICIALES[0];
+      } catch {
+        return null;
       }
     }
-    return USUARIOS_INICIALES[0];
+    return null;
   });
 
-  const [usuariosSistema, setUsuariosSistema] = useState(() => {
-    const guardado = localStorage.getItem('sv_usuarios_sistema_v2');
-    if (guardado) {
-      try {
-        return JSON.parse(guardado);
-      } catch (e) {
-        return USUARIOS_INICIALES;
-      }
+  const [cargandoSesion, setCargandoSesion] = useState(() => Boolean(getToken()));
+  const [sesionExpirada, setSesionExpirada] = useState('');
+  const [usuariosSistema, setUsuariosSistema] = useState([]);
+
+  const cerrarSesionInterno = useCallback((mensajeExpiracion = '') => {
+    clearToken();
+    localStorage.removeItem(USER_STORAGE_KEY);
+    setUsuario(null);
+    setUsuariosSistema([]);
+    if (mensajeExpiracion) {
+      setSesionExpirada(mensajeExpiracion);
     }
-    return USUARIOS_INICIALES;
-  });
+  }, []);
 
   useEffect(() => {
-    localStorage.setItem('sv_usuario_v2', JSON.stringify(usuario));
-  }, [usuario]);
+    setUnauthorizedHandler((msg) => {
+      cerrarSesionInterno(msg || 'Tu sesión ha expirado o es inválida. Inicia sesión nuevamente.');
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [cerrarSesionInterno]);
 
   useEffect(() => {
-    localStorage.setItem('sv_usuarios_sistema_v2', JSON.stringify(usuariosSistema));
-  }, [usuariosSistema]);
+    let activo = true;
+    const token = getToken();
 
-  const cambiarUsuario = (id) => {
-    const encontrado = usuariosSistema.find(u => u.id === Number(id));
-    if (encontrado) {
-      setUsuario(encontrado);
+    if (!token) {
+      setCargandoSesion(false);
+      return;
     }
-  };
 
-  const cambiarRolActual = (nuevoRol) => {
-    setUsuario(prev => ({ ...prev, rol: nuevoRol }));
-  };
+    authApi
+      .me()
+      .then((perfil) => {
+        if (!activo) return;
+        setUsuario(perfil);
+        localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(perfil));
+      })
+      .catch(() => {
+        if (!activo) return;
+        cerrarSesionInterno('Tu sesión anterior expiró o el token no es válido.');
+      })
+      .finally(() => {
+        if (activo) setCargandoSesion(false);
+      });
 
-  const agregarUsuario = (nuevo) => {
-    const nuevoObj = {
-      id: Date.now(),
-      ...nuevo
+    return () => {
+      activo = false;
     };
-    setUsuariosSistema(prev => [...prev, nuevoObj]);
-  };
+  }, [cerrarSesionInterno]);
 
-  const actualizarUsuario = (id, datosActualizados) => {
-    setUsuariosSistema(prev => prev.map(u => u.id === id ? { ...u, ...datosActualizados } : u));
-    if (usuario && usuario.id === id) {
-      setUsuario(prev => ({ ...prev, ...datosActualizados }));
+  const cargarUsuarios = useCallback(async () => {
+    if (usuario?.rol !== 'Administrador') {
+      setUsuariosSistema([]);
+      return [];
     }
+    const lista = await usuariosApi.listar();
+    setUsuariosSistema(lista);
+    return lista;
+  }, [usuario?.rol]);
+
+  useEffect(() => {
+    if (usuario?.rol === 'Administrador') {
+      cargarUsuarios().catch(() => {});
+    } else {
+      setUsuariosSistema([]);
+    }
+  }, [usuario?.rol, cargarUsuarios]);
+
+  const login = async (email, password) => {
+    const res = await authApi.login({ email, password });
+    setToken(res.token);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.usuario));
+    setUsuario(res.usuario);
+    setSesionExpirada('');
+    return res.usuario;
   };
 
-  const eliminarUsuario = (id) => {
-    setUsuariosSistema(prev => prev.filter(u => u.id !== id));
+  const register = async (datos) => {
+    const res = await authApi.register(datos);
+    setToken(res.token);
+    localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(res.usuario));
+    setUsuario(res.usuario);
+    setSesionExpirada('');
+    return res.usuario;
+  };
+
+  const logout = () => {
+    cerrarSesionInterno('');
+  };
+
+  const limpiarAvisoSesion = () => {
+    setSesionExpirada('');
+  };
+
+  const agregarUsuario = async (nuevo) => {
+    const creado = await usuariosApi.crear(nuevo);
+    setUsuariosSistema((prev) => [...prev, creado]);
+    return creado;
+  };
+
+  const actualizarUsuario = async (id, datosActualizados) => {
+    const actualizado = await usuariosApi.actualizar(id, datosActualizados);
+    setUsuariosSistema((prev) => prev.map((u) => (u.id === id ? actualizado : u)));
+    if (usuario && usuario.id === id) {
+      setUsuario(actualizado);
+      localStorage.setItem(USER_STORAGE_KEY, JSON.stringify(actualizado));
+    }
+    return actualizado;
+  };
+
+  const cambiarRolUsuario = async (id, rol) => {
+    const actualizado = await usuariosApi.cambiarRol(id, rol);
+    setUsuariosSistema((prev) => prev.map((u) => (u.id === id ? actualizado : u)));
+    return actualizado;
+  };
+
+  const eliminarUsuario = async (id) => {
+    await usuariosApi.eliminar(id);
+    setUsuariosSistema((prev) => prev.filter((u) => u.id !== id));
   };
 
   return (
-    <AuthContext.Provider value={{
-      usuario,
-      usuariosSistema,
-      cambiarUsuario,
-      cambiarRolActual,
-      agregarUsuario,
-      actualizarUsuario,
-      eliminarUsuario
-    }}>
+    <AuthContext.Provider
+      value={{
+        usuario,
+        estaAutenticado: Boolean(usuario && getToken()),
+        cargandoSesion,
+        sesionExpirada,
+        limpiarAvisoSesion,
+        login,
+        register,
+        logout,
+        usuariosSistema,
+        cargarUsuarios,
+        agregarUsuario,
+        actualizarUsuario,
+        cambiarRolUsuario,
+        eliminarUsuario
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

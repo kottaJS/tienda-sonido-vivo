@@ -16,145 +16,221 @@ const CATEGORIAS_VALIDAS = [
   'Estudio y Grabación'
 ];
 
+const PRODUCTO_VACIO = {
+  id: '',
+  categoria: 'Guitarras Acústicas',
+  nombre: '',
+  marca: '',
+  modelo: '',
+  precio: '',
+  stock: '',
+  descripcion: '',
+  imagen: ''
+};
+
 export default function AdminPage() {
-  const { usuario, usuariosSistema, cambiarRolActual, agregarUsuario, eliminarUsuario } = useAuth();
-  const { 
-    productos, 
-    pedidos, 
-    actualizarEstadoPedido, 
-    actualizarStockProducto, 
+  const {
+    usuario,
+    usuariosSistema,
+    agregarUsuario,
+    cambiarRolUsuario,
+    eliminarUsuario
+  } = useAuth();
+
+  const {
+    productos,
+    categorias,
+    pedidos,
+    actualizarEstadoPedido,
+    actualizarStockProducto,
     agregarProducto,
+    actualizarProducto,
     eliminarProducto,
-    resetearCatalogo 
+    resetearCatalogo
   } = useInventory();
 
   const [tabActiva, setTabActiva] = useState('pedidos');
   const [filtroStock, setFiltroStock] = useState('');
   const [stockEdits, setStockEdits] = useState({});
+  const [feedback, setFeedback] = useState({ tipo: '', texto: '' });
 
-  const [mostrarFormNuevoProducto, setMostrarFormNuevoProducto] = useState(false);
-  const [nuevoProd, setNuevoProd] = useState({
-    id: '',
-    categoria: 'Guitarras Acústicas',
-    nombre: '',
-    marca: '',
-    modelo: '',
-    precio: '',
-    stock: '',
-    descripcion: ''
-  });
+  const [mostrarFormProducto, setMostrarFormProducto] = useState(false);
+  const [editandoProductoId, setEditandoProductoId] = useState(null);
+  const [formProd, setFormProd] = useState(PRODUCTO_VACIO);
 
   const [nuevoUsuario, setNuevoUsuario] = useState({
     nombre: '',
     email: '',
     rut: '',
     rol: 'Cliente',
-    ciudad: 'Viña del Mar'
+    ciudad: 'Viña del Mar',
+    password: ''
   });
 
   const esAdmin = usuario?.rol === 'Administrador';
-  const esVendedor = usuario?.rol === 'Vendedor';
+  const categoriasOpciones =
+    categorias.length > 0 ? categorias.map((c) => c.nombre) : CATEGORIAS_VALIDAS;
 
-  if (!esAdmin && !esVendedor) {
-    return (
-      <div className="container py-5 text-center">
-        <div className="card p-5 border shadow-sm mx-auto" style={{ maxWidth: '600px' }}>
-          <i className="bi bi-shield-lock text-muted display-4 mb-3"></i>
-          <h3 className="fw-bold">Acceso Restringido</h3>
-          <p className="text-muted small mb-4">
-            El usuario actual (<strong>{usuario?.nombre}</strong>) cuenta con rol de <strong>{usuario?.rol}</strong> y no tiene permisos asignados para el panel interno.
-          </p>
-          <div className="bg-light p-3 rounded mb-4 text-start small border">
-            <span className="fw-semibold">Cambiar rol para pruebas de evaluación:</span>
-            <div className="mt-2 d-flex gap-2 flex-wrap">
-              <button 
-                className="btn btn-outline-dark btn-sm"
-                onClick={() => cambiarRolActual('Vendedor')}
-              >
-                Simular Vendedor
-              </button>
-              <button 
-                className="btn btn-outline-dark btn-sm"
-                onClick={() => cambiarRolActual('Administrador')}
-              >
-                Simular Administrador
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const mostrarFeedback = (tipo, texto) => {
+    setFeedback({ tipo, texto });
+  };
 
-  const totalVentas = pedidos.reduce((acc, p) => p.estado !== 'Cancelado' ? acc + p.total : acc, 0);
-  const pedidosPendientes = pedidos.filter(p => p.estado === 'En preparación').length;
-  const stockCriticoCount = productos.filter(p => p.stock <= 3).length;
+  const totalVentas = pedidos.reduce(
+    (acc, p) => (p.estado !== 'Cancelado' ? acc + p.total : acc),
+    0
+  );
+  const pedidosPendientes = pedidos.filter((p) => p.estado === 'En preparación').length;
+  const stockCriticoCount = productos.filter((p) => p.stock <= 3).length;
+
+  const handleEstadoPedido = async (pedidoId, nuevoEstado) => {
+    try {
+      await actualizarEstadoPedido(pedidoId, nuevoEstado);
+      mostrarFeedback('success', `Pedido ${pedidoId} actualizado a "${nuevoEstado}".`);
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'No se pudo actualizar el estado del pedido.');
+    }
+  };
 
   const handleStockInputChange = (id, valor) => {
-    setStockEdits(prev => ({ ...prev, [id]: valor }));
+    setStockEdits((prev) => ({ ...prev, [id]: valor }));
   };
 
-  const handleGuardarStock = (id) => {
+  const handleGuardarStock = async (id) => {
     const valor = stockEdits[id];
-    if (valor !== undefined && valor !== '') {
-      actualizarStockProducto(id, parseInt(valor, 10));
-      alert('Stock actualizado correctamente');
+    if (valor === undefined || valor === '') return;
+    try {
+      await actualizarStockProducto(id, parseInt(valor, 10));
+      mostrarFeedback('success', `Stock del producto ${id} actualizado correctamente.`);
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'No se pudo actualizar el stock.');
     }
   };
 
-  const handleCrearProducto = (e) => {
+  const abrirNuevoProducto = () => {
+    setEditandoProductoId(null);
+    setFormProd(PRODUCTO_VACIO);
+    setMostrarFormProducto(true);
+  };
+
+  const abrirEditarProducto = (prod) => {
+    setEditandoProductoId(prod.id);
+    setFormProd({
+      id: prod.id,
+      categoria: prod.categoria,
+      nombre: prod.nombre,
+      marca: prod.marca,
+      modelo: prod.modelo || '',
+      precio: String(prod.precio),
+      stock: String(prod.stock),
+      descripcion: prod.descripcion || '',
+      imagen: prod.imagen || ''
+    });
+    setMostrarFormProducto(true);
+  };
+
+  const handleGuardarProducto = async (e) => {
     e.preventDefault();
-    if (!nuevoProd.nombre || !nuevoProd.marca || !nuevoProd.precio || !nuevoProd.stock) {
-      alert('Completa los campos obligatorios del producto');
+    if (!formProd.nombre || !formProd.marca || !formProd.precio || formProd.stock === '') {
+      mostrarFeedback('danger', 'Completa los campos obligatorios del producto.');
       return;
     }
 
-    const codigoGenerado = nuevoProd.id.trim() || 'PROD-' + Date.now().toString().slice(-4);
-    
-    agregarProducto({
-      ...nuevoProd,
-      id: codigoGenerado.toUpperCase(),
-      precio: parseInt(nuevoProd.precio, 10) || 0,
-      stock: parseInt(nuevoProd.stock, 10) || 0
-    });
+    const payload = {
+      id: formProd.id.trim() ? formProd.id.trim().toUpperCase() : null,
+      categoria: formProd.categoria,
+      nombre: formProd.nombre.trim(),
+      marca: formProd.marca.trim(),
+      modelo: formProd.modelo.trim(),
+      precio: parseInt(formProd.precio, 10) || 0,
+      stock: parseInt(formProd.stock, 10) || 0,
+      descripcion: formProd.descripcion.trim(),
+      imagen: formProd.imagen.trim() || null
+    };
 
-    setNuevoProd({
-      id: '',
-      categoria: 'Guitarras Acústicas',
-      nombre: '',
-      marca: '',
-      modelo: '',
-      precio: '',
-      stock: '',
-      descripcion: ''
-    });
-
-    setMostrarFormNuevoProducto(false);
-    alert('Producto agregado al catálogo de Sonido Vivo.');
+    try {
+      if (editandoProductoId) {
+        await actualizarProducto(editandoProductoId, payload);
+        mostrarFeedback('success', `Producto ${editandoProductoId} actualizado en MySQL.`);
+      } else {
+        const creado = await agregarProducto(payload);
+        mostrarFeedback('success', `Producto ${creado.id} agregado al catálogo.`);
+      }
+      setFormProd(PRODUCTO_VACIO);
+      setEditandoProductoId(null);
+      setMostrarFormProducto(false);
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'Error al guardar el producto.');
+    }
   };
 
-  const handleCrearUsuario = (e) => {
+  const handleEliminarProducto = async (prod) => {
+    if (!confirm(`¿Eliminar producto ${prod.nombre}?`)) return;
+    try {
+      await eliminarProducto(prod.id);
+      mostrarFeedback('success', `Producto ${prod.id} eliminado del catálogo activo.`);
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'No se pudo eliminar el producto.');
+    }
+  };
+
+  const handleResetearCatalogo = async () => {
+    try {
+      await resetearCatalogo();
+      mostrarFeedback('success', 'Catálogo inicial de Sonido Vivo restablecido en MySQL.');
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'No se pudo restablecer el catálogo.');
+    }
+  };
+
+  const handleCrearUsuario = async (e) => {
     e.preventDefault();
     if (!nuevoUsuario.nombre || !nuevoUsuario.email || !nuevoUsuario.rut) {
-      alert('Completa los campos obligatorios del nuevo usuario');
+      mostrarFeedback('danger', 'Completa los campos obligatorios del nuevo usuario.');
       return;
     }
-    agregarUsuario(nuevoUsuario);
-    setNuevoUsuario({
-      nombre: '',
-      email: '',
-      rut: '',
-      rol: 'Cliente',
-      ciudad: 'Viña del Mar'
-    });
-    alert('Usuario creado exitosamente');
+    try {
+      await agregarUsuario({
+        ...nuevoUsuario,
+        password: nuevoUsuario.password.trim() || null
+      });
+      setNuevoUsuario({
+        nombre: '',
+        email: '',
+        rut: '',
+        rol: 'Cliente',
+        ciudad: 'Viña del Mar',
+        password: ''
+      });
+      mostrarFeedback('success', 'Usuario creado exitosamente en la base de datos.');
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'Error al crear el usuario.');
+    }
   };
 
-  const productosFiltrados = productos.filter(p => 
-    p.nombre.toLowerCase().includes(filtroStock.toLowerCase()) ||
-    p.marca.toLowerCase().includes(filtroStock.toLowerCase()) ||
-    p.id.toLowerCase().includes(filtroStock.toLowerCase()) ||
-    p.categoria.toLowerCase().includes(filtroStock.toLowerCase())
+  const handleCambiarRol = async (id, rol) => {
+    try {
+      await cambiarRolUsuario(id, rol);
+      mostrarFeedback('success', 'Rol actualizado correctamente.');
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'No se pudo cambiar el rol.');
+    }
+  };
+
+  const handleEliminarUsuario = async (id) => {
+    try {
+      await eliminarUsuario(id);
+      mostrarFeedback('success', 'Usuario eliminado.');
+    } catch (err) {
+      mostrarFeedback('danger', err.message || 'No se pudo eliminar el usuario.');
+    }
+  };
+
+  const productosFiltrados = productos.filter(
+    (p) =>
+      p.nombre.toLowerCase().includes(filtroStock.toLowerCase()) ||
+      p.marca.toLowerCase().includes(filtroStock.toLowerCase()) ||
+      p.id.toLowerCase().includes(filtroStock.toLowerCase()) ||
+      p.categoria.toLowerCase().includes(filtroStock.toLowerCase())
   );
 
   return (
@@ -163,40 +239,72 @@ export default function AdminPage() {
         <div>
           <h2 className="fw-bold mb-1">Panel de Administración y Bodega</h2>
           <div className="text-secondary small">
-            Usuario activo: <strong>{usuario?.nombre}</strong> — Rol del sistema: <strong>{usuario?.rol}</strong>
+            Usuario activo: <strong>{usuario?.nombre}</strong> — Rol del sistema:{' '}
+            <span className="badge bg-dark">{usuario?.rol}</span>
           </div>
         </div>
         <div>
           {esAdmin && (
-            <button className="btn btn-outline-secondary btn-sm" onClick={resetearCatalogo}>
+            <button className="btn btn-outline-secondary btn-sm" onClick={handleResetearCatalogo}>
               <i className="bi bi-arrow-clockwise me-1"></i> Restablecer Catálogo Original
             </button>
           )}
         </div>
       </div>
 
+      {feedback.texto && (
+        <div
+          className={`alert alert-${feedback.tipo} alert-dismissible fade show small shadow-sm mb-4`}
+          role="alert"
+        >
+          {feedback.texto}
+          <button
+            type="button"
+            className="btn-close"
+            onClick={() => setFeedback({ tipo: '', texto: '' })}
+            aria-label="Cerrar"
+          ></button>
+        </div>
+      )}
+
       <div className="card mb-4 border shadow-sm bg-white">
         <div className="card-body p-3">
           <div className="row text-center g-3">
             <div className="col-6 col-md-3 border-end">
-              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>Total Facturado</div>
+              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>
+                Total Facturado
+              </div>
               <div className="fs-4 fw-bold text-dark mt-1">{formatPrecio(totalVentas)}</div>
-              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>{pedidos.length} pedidos en sistema</div>
+              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>
+                {pedidos.length} pedidos en sistema
+              </div>
             </div>
             <div className="col-6 col-md-3 border-end">
-              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>En Preparación</div>
+              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>
+                En Preparación
+              </div>
               <div className="fs-4 fw-bold text-dark mt-1">{pedidosPendientes}</div>
-              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>Pendientes de entrega</div>
+              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>
+                Pendientes de entrega
+              </div>
             </div>
             <div className="col-6 col-md-3 border-end">
-              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>Stock Bajo o Crítico</div>
+              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>
+                Stock Bajo o Crítico
+              </div>
               <div className="fs-4 fw-bold text-dark mt-1">{stockCriticoCount}</div>
-              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>≤ 3 unidades en bodega</div>
+              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>
+                ≤ 3 unidades en bodega
+              </div>
             </div>
             <div className="col-6 col-md-3">
-              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>Catálogo Activo</div>
+              <div className="text-muted small fw-semibold text-uppercase" style={{ fontSize: '0.75rem' }}>
+                Catálogo Activo
+              </div>
               <div className="fs-4 fw-bold text-dark mt-1">{productos.length}</div>
-              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>Instrumentos registrados</div>
+              <div className="text-secondary small" style={{ fontSize: '0.78rem' }}>
+                Instrumentos registrados
+              </div>
             </div>
           </div>
         </div>
@@ -204,7 +312,7 @@ export default function AdminPage() {
 
       <ul className="nav nav-tabs mb-4">
         <li className="nav-item">
-          <button 
+          <button
             className={`nav-link ${tabActiva === 'pedidos' ? 'active fw-bold' : ''}`}
             onClick={() => setTabActiva('pedidos')}
           >
@@ -212,7 +320,7 @@ export default function AdminPage() {
           </button>
         </li>
         <li className="nav-item">
-          <button 
+          <button
             className={`nav-link ${tabActiva === 'inventario' ? 'active fw-bold' : ''}`}
             onClick={() => setTabActiva('inventario')}
           >
@@ -221,7 +329,7 @@ export default function AdminPage() {
         </li>
         {esAdmin && (
           <li className="nav-item">
-            <button 
+            <button
               className={`nav-link ${tabActiva === 'usuarios' ? 'active fw-bold' : ''}`}
               onClick={() => setTabActiva('usuarios')}
             >
@@ -248,17 +356,21 @@ export default function AdminPage() {
                 </tr>
               </thead>
               <tbody>
-                {pedidos.map(p => (
+                {pedidos.map((p) => (
                   <tr key={p.id}>
                     <td className="fw-bold">{p.id}</td>
                     <td>{p.fecha}</td>
                     <td>
                       <div className="fw-semibold">{p.cliente}</div>
-                      <div className="text-muted" style={{ fontSize: '0.75rem' }}>RUT: {p.rut}</div>
+                      <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                        RUT: {p.rut}
+                      </div>
                     </td>
                     <td>
                       <div>{p.telefono}</div>
-                      <div className="text-muted" style={{ fontSize: '0.75rem' }}>{p.email}</div>
+                      <div className="text-muted" style={{ fontSize: '0.75rem' }}>
+                        {p.email}
+                      </div>
                     </td>
                     <td>
                       <span className="badge bg-light text-dark border">
@@ -267,10 +379,10 @@ export default function AdminPage() {
                     </td>
                     <td className="fw-bold">{formatPrecio(p.total)}</td>
                     <td>
-                      <select 
+                      <select
                         className="form-select form-select-sm"
                         value={p.estado}
-                        onChange={e => actualizarEstadoPedido(p.id, e.target.value)}
+                        onChange={(e) => handleEstadoPedido(p.id, e.target.value)}
                         style={{ maxWidth: '160px' }}
                       >
                         <option value="En preparación">En preparación</option>
@@ -292,23 +404,35 @@ export default function AdminPage() {
           <div className="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
             <div>
               <h5 className="fw-bold mb-0">Inventario y Stock</h5>
-              <div className="small text-muted">Ajusta existencias o registra nuevas referencias al catálogo.</div>
+              <div className="small text-muted">
+                {esAdmin
+                  ? 'Crea, edita, elimina productos o ajusta existencias.'
+                  : 'Ajusta existencias en bodega (Rol Vendedor).'}
+              </div>
             </div>
-            <div>
-              <button 
-                className="btn btn-dark btn-sm"
-                onClick={() => setMostrarFormNuevoProducto(!mostrarFormNuevoProducto)}
-              >
-                <i className="bi bi-plus-lg me-1"></i>
-                {mostrarFormNuevoProducto ? 'Cerrar Formulario' : 'Agregar Producto'}
-              </button>
-            </div>
+            {esAdmin && (
+              <div>
+                <button
+                  className="btn btn-dark btn-sm"
+                  onClick={() =>
+                    mostrarFormProducto ? setMostrarFormProducto(false) : abrirNuevoProducto()
+                  }
+                >
+                  <i className="bi bi-plus-lg me-1"></i>
+                  {mostrarFormProducto ? 'Cerrar Formulario' : 'Agregar Producto'}
+                </button>
+              </div>
+            )}
           </div>
 
-          {mostrarFormNuevoProducto && (
+          {mostrarFormProducto && esAdmin && (
             <div className="card bg-light border p-4 mb-4">
-              <h6 className="fw-bold text-dark mb-3">Nuevo Producto para la Tienda</h6>
-              <form onSubmit={handleCrearProducto}>
+              <h6 className="fw-bold text-dark mb-3">
+                {editandoProductoId
+                  ? `Editar Producto (${editandoProductoId})`
+                  : 'Nuevo Producto para la Tienda'}
+              </h6>
+              <form onSubmit={handleGuardarProducto}>
                 <div className="row g-3">
                   <div className="col-12 col-md-3">
                     <label className="form-label small fw-semibold">Código Producto</label>
@@ -316,8 +440,9 @@ export default function AdminPage() {
                       type="text"
                       className="form-control form-control-sm"
                       placeholder="Ej: GA010 (Opcional)"
-                      value={nuevoProd.id}
-                      onChange={e => setNuevoProd({ ...nuevoProd, id: e.target.value })}
+                      value={formProd.id}
+                      disabled={Boolean(editandoProductoId)}
+                      onChange={(e) => setFormProd({ ...formProd, id: e.target.value })}
                     />
                   </div>
 
@@ -325,11 +450,13 @@ export default function AdminPage() {
                     <label className="form-label small fw-semibold">Categoría *</label>
                     <select
                       className="form-select form-select-sm"
-                      value={nuevoProd.categoria}
-                      onChange={e => setNuevoProd({ ...nuevoProd, categoria: e.target.value })}
+                      value={formProd.categoria}
+                      onChange={(e) => setFormProd({ ...formProd, categoria: e.target.value })}
                     >
-                      {CATEGORIAS_VALIDAS.map(cat => (
-                        <option key={cat} value={cat}>{cat}</option>
+                      {categoriasOpciones.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -340,8 +467,8 @@ export default function AdminPage() {
                       type="text"
                       className="form-control form-control-sm"
                       placeholder="Ej: Guitarra Electroacústica Cutaway"
-                      value={nuevoProd.nombre}
-                      onChange={e => setNuevoProd({ ...nuevoProd, nombre: e.target.value })}
+                      value={formProd.nombre}
+                      onChange={(e) => setFormProd({ ...formProd, nombre: e.target.value })}
                       required
                     />
                   </div>
@@ -352,8 +479,8 @@ export default function AdminPage() {
                       type="text"
                       className="form-control form-control-sm"
                       placeholder="Ej: Fender, Ibanez, Yamaha"
-                      value={nuevoProd.marca}
-                      onChange={e => setNuevoProd({ ...nuevoProd, marca: e.target.value })}
+                      value={formProd.marca}
+                      onChange={(e) => setFormProd({ ...formProd, marca: e.target.value })}
                       required
                     />
                   </div>
@@ -364,8 +491,8 @@ export default function AdminPage() {
                       type="text"
                       className="form-control form-control-sm"
                       placeholder="Ej: CD-140SCE"
-                      value={nuevoProd.modelo}
-                      onChange={e => setNuevoProd({ ...nuevoProd, modelo: e.target.value })}
+                      value={formProd.modelo}
+                      onChange={(e) => setFormProd({ ...formProd, modelo: e.target.value })}
                     />
                   </div>
 
@@ -373,24 +500,24 @@ export default function AdminPage() {
                     <label className="form-label small fw-semibold">Precio (CLP) *</label>
                     <input
                       type="number"
-                      min="1000"
+                      min="1"
                       className="form-control form-control-sm"
                       placeholder="Ej: 249990"
-                      value={nuevoProd.precio}
-                      onChange={e => setNuevoProd({ ...nuevoProd, precio: e.target.value })}
+                      value={formProd.precio}
+                      onChange={(e) => setFormProd({ ...formProd, precio: e.target.value })}
                       required
                     />
                   </div>
 
                   <div className="col-12 col-md-3">
-                    <label className="form-label small fw-semibold">Stock Inicial *</label>
+                    <label className="form-label small fw-semibold">Stock *</label>
                     <input
                       type="number"
                       min="0"
                       className="form-control form-control-sm"
                       placeholder="Ej: 5"
-                      value={nuevoProd.stock}
-                      onChange={e => setNuevoProd({ ...nuevoProd, stock: e.target.value })}
+                      value={formProd.stock}
+                      onChange={(e) => setFormProd({ ...formProd, stock: e.target.value })}
                       required
                     />
                   </div>
@@ -401,21 +528,24 @@ export default function AdminPage() {
                       className="form-control form-control-sm"
                       rows="2"
                       placeholder="Detalles técnicos, maderas, cápsulas, etc."
-                      value={nuevoProd.descripcion}
-                      onChange={e => setNuevoProd({ ...nuevoProd, descripcion: e.target.value })}
+                      value={formProd.descripcion}
+                      onChange={(e) => setFormProd({ ...formProd, descripcion: e.target.value })}
                     ></textarea>
                   </div>
 
                   <div className="col-12 d-flex justify-content-end gap-2">
-                    <button 
-                      type="button" 
+                    <button
+                      type="button"
                       className="btn btn-outline-secondary btn-sm"
-                      onClick={() => setMostrarFormNuevoProducto(false)}
+                      onClick={() => {
+                        setMostrarFormProducto(false);
+                        setEditandoProductoId(null);
+                      }}
                     >
                       Cancelar
                     </button>
                     <button type="submit" className="btn btn-dark btn-sm px-4">
-                      Guardar Producto
+                      {editandoProductoId ? 'Actualizar Producto' : 'Guardar Producto'}
                     </button>
                   </div>
                 </div>
@@ -429,7 +559,7 @@ export default function AdminPage() {
               className="form-control form-control-sm"
               placeholder="Buscar por código, marca o nombre..."
               value={filtroStock}
-              onChange={e => setFiltroStock(e.target.value)}
+              onChange={(e) => setFiltroStock(e.target.value)}
             />
           </div>
 
@@ -444,18 +574,22 @@ export default function AdminPage() {
                   <th>Precio</th>
                   <th>Stock</th>
                   <th style={{ width: '180px' }}>Ajustar Stock</th>
-                  {esAdmin && <th style={{ width: '50px' }}></th>}
+                  {esAdmin && <th style={{ width: '80px' }} className="text-end">Acciones</th>}
                 </tr>
               </thead>
               <tbody>
-                {productosFiltrados.slice(0, 30).map(prod => {
+                {productosFiltrados.slice(0, 30).map((prod) => {
                   const editVal = stockEdits[prod.id] !== undefined ? stockEdits[prod.id] : prod.stock;
                   return (
                     <tr key={prod.id}>
                       <td className="fw-bold">{prod.id}</td>
-                      <td><span className="badge bg-light text-secondary border">{prod.categoria}</span></td>
+                      <td>
+                        <span className="badge bg-light text-secondary border">{prod.categoria}</span>
+                      </td>
                       <td className="fw-semibold">{prod.nombre}</td>
-                      <td>{prod.marca} {prod.modelo}</td>
+                      <td>
+                        {prod.marca} {prod.modelo}
+                      </td>
                       <td>{formatPrecio(prod.precio)}</td>
                       <td>
                         {prod.stock === 0 ? (
@@ -473,7 +607,7 @@ export default function AdminPage() {
                             min="0"
                             className="form-control"
                             value={editVal}
-                            onChange={e => handleStockInputChange(prod.id, e.target.value)}
+                            onChange={(e) => handleStockInputChange(prod.id, e.target.value)}
                           />
                           <button
                             className="btn btn-outline-secondary"
@@ -487,13 +621,16 @@ export default function AdminPage() {
                       {esAdmin && (
                         <td className="text-end">
                           <button
-                            className="btn btn-link text-muted p-0"
+                            className="btn btn-link text-primary p-0 me-2"
+                            title="Editar producto"
+                            onClick={() => abrirEditarProducto(prod)}
+                          >
+                            <i className="bi bi-pencil-square"></i>
+                          </button>
+                          <button
+                            className="btn btn-link text-danger p-0"
                             title="Eliminar producto"
-                            onClick={() => {
-                              if (confirm(`¿Eliminar producto ${prod.nombre}?`)) {
-                                eliminarProducto(prod.id);
-                              }
-                            }}
+                            onClick={() => handleEliminarProducto(prod)}
                           >
                             <i className="bi bi-trash"></i>
                           </button>
@@ -531,22 +668,30 @@ export default function AdminPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {usuariosSistema.map(u => (
+                    {usuariosSistema.map((u) => (
                       <tr key={u.id}>
                         <td className="fw-semibold">{u.nombre}</td>
                         <td>{u.email}</td>
                         <td>{u.rut}</td>
                         <td>{u.ciudad}</td>
                         <td>
-                          <span className="badge bg-light text-dark border">
-                            {u.rol}
-                          </span>
+                          <select
+                            className="form-select form-select-sm"
+                            value={u.rol}
+                            disabled={u.id === usuario?.id}
+                            onChange={(e) => handleCambiarRol(u.id, e.target.value)}
+                            style={{ maxWidth: '140px' }}
+                          >
+                            <option value="Cliente">Cliente</option>
+                            <option value="Vendedor">Vendedor</option>
+                            <option value="Administrador">Administrador</option>
+                          </select>
                         </td>
                         <td>
                           {u.id !== usuario?.id && (
                             <button
-                              className="btn btn-link text-muted p-0"
-                              onClick={() => eliminarUsuario(u.id)}
+                              className="btn btn-link text-danger p-0"
+                              onClick={() => handleEliminarUsuario(u.id)}
                               title="Eliminar usuario"
                             >
                               <i className="bi bi-trash"></i>
@@ -571,7 +716,7 @@ export default function AdminPage() {
                     type="text"
                     className="form-control form-control-sm"
                     value={nuevoUsuario.nombre}
-                    onChange={e => setNuevoUsuario({ ...nuevoUsuario, nombre: e.target.value })}
+                    onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, nombre: e.target.value })}
                     required
                   />
                 </div>
@@ -581,7 +726,7 @@ export default function AdminPage() {
                     type="email"
                     className="form-control form-control-sm"
                     value={nuevoUsuario.email}
-                    onChange={e => setNuevoUsuario({ ...nuevoUsuario, email: e.target.value })}
+                    onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, email: e.target.value })}
                     required
                   />
                 </div>
@@ -590,9 +735,30 @@ export default function AdminPage() {
                   <input
                     type="text"
                     className="form-control form-control-sm"
+                    placeholder="12.345.678-5"
                     value={nuevoUsuario.rut}
-                    onChange={e => setNuevoUsuario({ ...nuevoUsuario, rut: e.target.value })}
+                    onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, rut: e.target.value })}
                     required
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label small fw-semibold">Ciudad *</label>
+                  <input
+                    type="text"
+                    className="form-control form-control-sm"
+                    value={nuevoUsuario.ciudad}
+                    onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, ciudad: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="mb-2">
+                  <label className="form-label small fw-semibold">Contraseña (opcional)</label>
+                  <input
+                    type="password"
+                    className="form-control form-control-sm"
+                    placeholder="Por defecto: SonidoVivo2026!"
+                    value={nuevoUsuario.password}
+                    onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, password: e.target.value })}
                   />
                 </div>
                 <div className="mb-3">
@@ -600,7 +766,7 @@ export default function AdminPage() {
                   <select
                     className="form-select form-select-sm"
                     value={nuevoUsuario.rol}
-                    onChange={e => setNuevoUsuario({ ...nuevoUsuario, rol: e.target.value })}
+                    onChange={(e) => setNuevoUsuario({ ...nuevoUsuario, rol: e.target.value })}
                   >
                     <option value="Cliente">Cliente</option>
                     <option value="Vendedor">Vendedor</option>

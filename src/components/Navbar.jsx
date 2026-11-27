@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { Link, NavLink } from 'react-router-dom';
+import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 
 export default function Navbar() {
   const { resumen } = useCart();
-  const { usuario, usuariosSistema, cambiarUsuario } = useAuth();
+  const { usuario, estaAutenticado, logout } = useAuth();
   const [menuAbierto, setMenuAbierto] = useState(false);
+  const navigate = useNavigate();
 
   const handleToggle = () => {
     setMenuAbierto(!menuAbierto);
@@ -16,8 +17,10 @@ export default function Navbar() {
     setMenuAbierto(false);
   };
 
-  const handleCambiarUsuario = (e) => {
-    cambiarUsuario(e.target.value);
+  const handleLogout = () => {
+    logout();
+    cerrarMenu();
+    navigate('/login');
   };
 
   return (
@@ -29,23 +32,35 @@ export default function Navbar() {
             <span>Viña del Mar: Calle Valparaíso #580 | Fono: +56 32 234 5678</span>
           </div>
           <div className="d-flex align-items-center justify-content-center gap-2 flex-wrap w-100 w-md-auto mt-1 mt-md-0">
-            <span className="text-secondary" style={{ fontSize: '0.75rem' }}>Usuario:</span>
-            <select 
-              className="form-select form-select-sm py-0 px-2 bg-secondary text-white border-0" 
-              value={usuario ? usuario.id : ''}
-              onChange={handleCambiarUsuario}
-              style={{ maxWidth: '190px', fontSize: '0.75rem' }}
-              aria-label="Simular rol de usuario"
-            >
-              {usuariosSistema.map(u => (
-                <option key={u.id} value={u.id}>
-                  {u.nombre} ({u.rol})
-                </option>
-              ))}
-            </select>
-            <span className="badge bg-danger" style={{ fontSize: '0.72rem' }}>
-              {usuario?.rol || 'Cliente'}
-            </span>
+            {estaAutenticado && usuario ? (
+              <>
+                <span className="text-secondary" style={{ fontSize: '0.75rem' }}>
+                  Sesión activa: <strong className="text-white">{usuario.nombre}</strong>
+                </span>
+                <span className="badge bg-danger" style={{ fontSize: '0.72rem' }}>
+                  {usuario.rol}
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-outline-light btn-sm py-0 px-2"
+                  style={{ fontSize: '0.72rem' }}
+                  onClick={handleLogout}
+                >
+                  <i className="bi bi-box-arrow-right me-1"></i>
+                  Salir
+                </button>
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="btn btn-outline-light btn-sm py-0 px-2"
+                style={{ fontSize: '0.74rem' }}
+                onClick={cerrarMenu}
+              >
+                <i className="bi bi-person-circle me-1"></i>
+                Iniciar Sesión / Registro
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -63,9 +78,9 @@ export default function Navbar() {
             </div>
           </Link>
 
-          <button 
-            className="navbar-toggler" 
-            type="button" 
+          <button
+            className="navbar-toggler"
+            type="button"
             onClick={handleToggle}
             aria-expanded={menuAbierto}
             aria-label="Abrir navegación"
@@ -95,13 +110,15 @@ export default function Navbar() {
                   Tienda & Retiro
                 </NavLink>
               </li>
-              <li className="nav-item">
-                <NavLink className="nav-link" to="/mis-compras" onClick={cerrarMenu}>
-                  <i className="bi bi-bag-check me-1"></i>
-                  Mis Compras
-                </NavLink>
-              </li>
-              {(usuario?.rol === 'Administrador' || usuario?.rol === 'Vendedor') && (
+              {estaAutenticado && (
+                <li className="nav-item">
+                  <NavLink className="nav-link" to="/mis-compras" onClick={cerrarMenu}>
+                    <i className="bi bi-bag-check me-1"></i>
+                    Mis Compras
+                  </NavLink>
+                </li>
+              )}
+              {estaAutenticado && (usuario?.rol === 'Administrador' || usuario?.rol === 'Vendedor') && (
                 <li className="nav-item">
                   <NavLink className="nav-link text-warning fw-semibold" to="/admin" onClick={cerrarMenu}>
                     <i className="bi bi-speedometer2 me-1"></i>
@@ -111,7 +128,13 @@ export default function Navbar() {
               )}
             </ul>
 
-            <div className="d-flex align-items-center gap-3">
+            <div className="d-flex align-items-center gap-2">
+              {!estaAutenticado && (
+                <Link to="/login" className="btn btn-outline-danger btn-sm" onClick={cerrarMenu}>
+                  <i className="bi bi-shield-lock me-1"></i>
+                  Ingresar
+                </Link>
+              )}
               <Link to="/carrito" className="btn btn-outline-light position-relative" onClick={cerrarMenu}>
                 <i className="bi bi-cart3 fs-5"></i>
                 {resumen.totalArticulos > 0 && (
@@ -127,5 +150,3 @@ export default function Navbar() {
     </header>
   );
 }
-
-// Barra de navegacion responsiva con contador reactivo de carrito
